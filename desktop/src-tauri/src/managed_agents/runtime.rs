@@ -130,6 +130,25 @@ pub(crate) fn resolve_workspace_pair_key(
     ManagedAgentRuntimeKey::new(pubkey.to_string(), &effective_relay).ok()
 }
 
+/// Resolve the MCP command a spawn should use.
+///
+/// A non-empty `record_mcp_command` is a deliberate per-agent pin and wins;
+/// otherwise the runtime catalog supplies the default for the harness. Both
+/// the spawn path and the UI summary call this so what the Edit dialog shows
+/// is always what a spawn would actually launch.
+pub(crate) fn effective_mcp_command<'a>(
+    record_mcp_command: &'a str,
+    effective_agent_command: &str,
+) -> &'a str {
+    let pinned = record_mcp_command.trim();
+    if !pinned.is_empty() {
+        return pinned;
+    }
+    known_acp_runtime(effective_agent_command)
+        .and_then(|r| r.mcp_command)
+        .unwrap_or("")
+}
+
 pub fn build_managed_agent_summary(
     app: &AppHandle,
     record: &ManagedAgentRecord,
@@ -292,10 +311,8 @@ pub fn build_managed_agent_summary(
             env: Default::default(),
         }
     });
-    let effective_mcp_command = known_acp_runtime(&descriptor.command)
-        .and_then(|r| r.mcp_command)
-        .unwrap_or("")
-        .to_string();
+    let effective_mcp_command =
+        effective_mcp_command(&record.mcp_command, &descriptor.command).to_string();
 
     Ok(ManagedAgentSummary {
         pubkey: record.pubkey.clone(),
@@ -524,9 +541,7 @@ pub fn spawn_agent_child(
         .map_err(|error| format!("failed to clone log handle: {error}"))?;
     let resolved_acp_command = resolve_command(&record.acp_command)
         .ok_or_else(|| missing_command_message(&record.acp_command, "ACP harness command"))?;
-    let effective_mcp_command = known_acp_runtime(effective_command)
-        .and_then(|r| r.mcp_command)
-        .unwrap_or("");
+    let effective_mcp_command = effective_mcp_command(&record.mcp_command, effective_command);
     let resolved_mcp_command: Option<std::path::PathBuf> = if effective_mcp_command.is_empty() {
         None
     } else {

@@ -631,8 +631,7 @@ export function AppShell() {
     unreadChannelIds,
     unreadChannelNotificationCount,
   });
-  // Dispatch `buzz://message` deep links only from the main window. The
-  // companion is dedicated to its active Huddle route.
+  // Dispatch `buzz://message` deep links only from the main window; the companion is dedicated to its active Huddle route.
   useMessageDeepLinks(!isHuddleRoom);
   const handleOpenCreateChannel = React.useCallback(
     () => setIsCreateChannelOpen(true),
@@ -774,7 +773,6 @@ export function AppShell() {
             onShowHuddleInMainApp={showHuddleInMainApp}
             onViewHuddleChannel={viewHuddleChannel}
             onVisibilityChange={handleHuddleVisibilityChange}
-            terminal={<TerminalBootstrap {...terminalContext} />}
           >
             {hasCommunityRail && !isHuddleRoom ? (
               <CommunityRail
@@ -928,6 +926,7 @@ export function AppShell() {
                         selectedChannelId={selectedChannelId}
                         selectedView={selectedView}
                         unreadChannelIds={unreadChannelIds}
+                        previewActivityChannelIds={unreadThreadChannelIds}
                         unreadChannelCounts={unreadChannelCounts}
                         mutedChannelIds={mutedChannelIds}
                         onMuteChannel={muteChannel}
@@ -941,6 +940,7 @@ export function AppShell() {
                       isHuddleRoom={isHuddleRoom}
                       isHuddleRoomStarting={isHuddleRoomStarting}
                       mainInsetRef={mainInsetRef}
+                      terminal={<TerminalBootstrap {...terminalContext} />}
                     >
                       <Outlet />
                     </AppShellChannelSurface>

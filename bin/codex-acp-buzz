@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Keep Buzz's existing OPENAI_API_KEY untouched. Codex ACP needs the separate
+# OpenAI credential managed by the local Eko tooling.
+credentials_file="${EKO_CREDENTIALS_FILE:-$HOME/.config/eko/credentials.env}"
+if [[ -r "$credentials_file" ]]; then
+  saved_openai_api_key="${OPENAI_API_KEY-}"
+  openai_value=$(sed -n 's/^OPENAI_API_KEY=//p' "$credentials_file" | head -1)
+  [[ -n "$openai_value" ]] && export OPENAI_API_KEY="$openai_value"
+  if [[ -z "${OPENAI_API_KEY-}" ]]; then
+    export OPENAI_API_KEY="$saved_openai_api_key"
+  fi
+fi
+
+# Buzz may launch agents in a restricted environment where the normal Codex
+# state directory is read-only. Keep a separate writable state directory for
+# this ACP child.
+export CODEX_HOME="${CODEX_HOME:-$HOME/.buzz-codex}"
+mkdir -p "$CODEX_HOME"
+
+exec codex-acp "$@"

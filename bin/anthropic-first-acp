@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -u
+
+anthropic_file="${ANTHROPIC_CREDENTIALS_FILE:-$HOME/Downloads/jarvis-keys.env}"
+openai_file="${EKO_CREDENTIALS_FILE:-$HOME/.config/eko/credentials.env}"
+
+if [[ -r "$anthropic_file" ]]; then
+  anthropic_value=$(sed -n 's/^ANTHROPIC_API_KEY=//p' "$anthropic_file" | head -1)
+  [[ -n "$anthropic_value" ]] && export ANTHROPIC_API_KEY="$anthropic_value"
+fi
+
+export PATH="/home/mrmoe28/.npm-packages/bin:/home/mrmoe28/.local/bin:$PATH"
+export CODEX_HOME="${CODEX_HOME:-$HOME/.buzz-codex}"
+mkdir -p "$CODEX_HOME"
+
+# Run Anthropic directly. Provider failover requires a multi-agent ACP change;
+# switching executables inside one ACP stream is not protocol-safe.
+exec claude-agent-acp

@@ -6,11 +6,11 @@ services:
     container_name: buzz-postgres
     environment:
       POSTGRES_USER: buzz
-      POSTGRES_PASSWORD: buzz_dev
+      POSTGRES_PASSWORD: e2cb00c0a7296ea9f52bc9168135dbaa
       POSTGRES_DB: buzz
       PGDATA: /var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks:
@@ -33,12 +33,13 @@ services:
   redis:
     image: redis:7-alpine
     container_name: buzz-redis
+    command: ["redis-server", "--requirepass", "aebcf7df8c0d7f9c4393c0422341cc3f"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - buzz-net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "aebcf7df8c0d7f9c4393c0422341cc3f", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -56,7 +57,7 @@ services:
     image: adminer:latest
     container_name: buzz-adminer
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     networks:
       - buzz-net
     depends_on:
@@ -82,7 +83,7 @@ services:
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: admin
     ports:
-      - "8180:8080"
+      - "127.0.0.1:8180:8080"
     networks:
       - buzz-net
     healthcheck:
@@ -106,10 +107,10 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: buzz_dev
-      MINIO_ROOT_PASSWORD: buzz_dev_secret
+      MINIO_ROOT_PASSWORD: 60cb6c978dff35f612510cabb7c2c8bc
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio-data:/data
     networks:
@@ -139,7 +140,7 @@ services:
       - buzz-net
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 buzz_dev buzz_dev_secret &&
+        mc alias set local http://minio:9000 buzz_dev 60cb6c978dff35f612510cabb7c2c8bc &&
         mc mb --ignore-existing local/buzz-media &&
         mc anonymous set none local/buzz-media
       "

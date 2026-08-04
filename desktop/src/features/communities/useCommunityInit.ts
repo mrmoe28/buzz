@@ -32,6 +32,7 @@ import { resetSidebarRelayConnectionCardState } from "@/features/sidebar/ui/useS
 import { resetRecentThreadsStore } from "@/features/threads/recentThreadsStore";
 import { clearMarkdownNodeCache } from "@/shared/ui/markdown/nodeCache";
 import { resetVideoPlayerState } from "@/shared/ui/videoPlayerState";
+import { resetAgentSpeechState } from "@/features/huddle/lib/agentSpeechState";
 
 import {
   initFirstCommunity,
@@ -67,6 +68,7 @@ function resetCommunityState({
   resetSidebarRelayConnectionCardState();
   resetMediaCaches();
   resetVideoPlayerState();
+  resetAgentSpeechState();
   resetRenderScopedReactionHydration();
   resetRecentThreadsStore();
   clearSearchHitEventCache();

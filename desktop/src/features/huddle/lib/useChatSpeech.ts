@@ -4,6 +4,7 @@ import { useKnownAgentPubkeys } from "@/features/agents/useKnownAgentPubkeys";
 import { invokeTauri } from "@/shared/api/tauri";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import type { RelayEvent } from "@/shared/api/types";
+import { trackAgentSpeech } from "./agentSpeechState";
 import { stripForSpeech } from "./stripForSpeech";
 
 /**
@@ -22,9 +23,18 @@ export function useChatSpeech(): (event: RelayEvent) => void {
       if (!agentPubkeys.has(normalizePubkey(event.pubkey))) return;
       const text = stripForSpeech(event.content);
       if (!text) return;
-      void invokeTauri<void>("speak_chat_message", { text }).catch((error) => {
-        console.warn("[chat-tts] speak failed:", error);
-      });
+      // `speakerPubkey` selects that agent's own voice — without it every
+      // agent in the channel is read out by the same one.
+      void invokeTauri<void>("speak_chat_message", {
+        text,
+        speakerPubkey: event.pubkey,
+      })
+        .then(() => {
+          trackAgentSpeech();
+        })
+        .catch((error) => {
+          console.warn("[chat-tts] speak failed:", error);
+        });
     },
     [agentPubkeys],
   );

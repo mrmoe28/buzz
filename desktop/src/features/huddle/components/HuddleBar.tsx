@@ -27,6 +27,7 @@ import { useEmojiBurst } from "@/shared/ui/EmojiBurstProvider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { useHuddle } from "../HuddleContext";
+import { stopAgentSpeech } from "../lib/agentSpeechState";
 import { AddAgentDialog, type AgentAddResult } from "./AddAgentDialog";
 import type { HuddleAgentVoiceSettings } from "./AgentVoiceMenu";
 import { MicControls, SpeakerControls } from "./MicControls";
@@ -646,7 +647,12 @@ export function HuddleBar({
         <div className="flex shrink-0 items-center gap-2">
           <MicControls
             isMuted={isMuted}
-            onToggleMute={toggleMute}
+            onToggleMute={() => {
+              // Unmuting means "I want to talk now" — cut the agent off so it
+              // is not still speaking over you, same as push-to-talk does.
+              if (isMuted) void stopAgentSpeech();
+              toggleMute();
+            }}
             isPttMode={isPttMode}
             pttActive={pttActive}
             micConnected={hasAvailableMic}

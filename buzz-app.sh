@@ -133,5 +133,12 @@ if [[ ! -x "$APP_BIN" ]]; then
   echo "[Buzz] Packaged app binary not found at: $APP_BIN" >&2
   exit 1
 fi
-"$APP_BIN"
+# BUZZ_PRIVATE_KEY must NOT reach the desktop app. `.env` is sourced above with
+# `set -a` for the relay and the ACP agent (which genuinely need that key), but
+# the app treats BUZZ_PRIVATE_KEY as a dev/CI identity override that takes
+# precedence over the OS keyring (see app_state.rs `identity_from_env`). Leaving
+# it exported makes every launch boot as the .env identity instead of the
+# owner's, which drops the app into the "enter your private key" re-import
+# screen on each restart.
+env -u BUZZ_PRIVATE_KEY "$APP_BIN"
 # When the app window closes, control returns here and the EXIT trap tears down.

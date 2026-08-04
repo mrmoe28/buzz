@@ -4,6 +4,7 @@ import {
   shouldBounceForChannelNotification,
   toSearchHit,
 } from "@/app/AppShell.helpers";
+import { useChatSpeech } from "@/features/huddle/lib/useChatSpeech";
 import { getThreadReference } from "@/features/messages/lib/threading";
 import { hasMentionForEvent } from "@/features/notifications/lib/shouldNotify";
 import type { NotificationSettings } from "@/features/notifications/hooks";
@@ -42,9 +43,14 @@ export function useAppShellDesktopNotifications({
   ) => Promise<unknown>;
   pubkey?: string;
 }) {
+  const speakChatMessage = useChatSpeech();
+
   const handleChannelNotification = React.useEffectEvent(
     (_channelId: string, event: RelayEvent) => {
       if (!enabled) return;
+      // Speech is independent of the dock/alert rules below — an agent reply
+      // is read aloud even when it wouldn't raise a desktop notification.
+      speakChatMessage(event);
       if (!shouldBounceForChannelNotification(event.tags)) return;
       if (!notificationSettings.desktopEnabled) return;
       void requestDockBounce();
@@ -54,6 +60,7 @@ export function useAppShellDesktopNotifications({
   const handleDmNotification = React.useEffectEvent(
     (event: RelayEvent, channel: Channel) => {
       if (!enabled) return;
+      speakChatMessage(event);
       if (
         !notificationSettings.desktopEnabled ||
         !notificationSettings.slotAlertsEnabled.dm

@@ -27,6 +27,7 @@ mod agent_tts_routing;
 pub mod agent_voice;
 pub mod agents;
 pub mod audio_output;
+pub mod chat_tts;
 pub mod jitter;
 pub mod models;
 pub mod pipeline;

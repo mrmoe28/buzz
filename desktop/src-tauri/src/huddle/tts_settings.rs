@@ -643,6 +643,29 @@ pub async fn preview_pocket_voice(
     .map_err(|error| format!("Voice preview task failed: {error}"))?
 }
 
+/// Read an agent's ordinary channel message aloud with the configured voice.
+///
+/// Distinct from `huddle::speak_agent_message`, which only runs inside a live
+/// huddle and routes through that session's pipeline. This path serves the
+/// normal timeline, so it keeps its own warm pipeline (see `chat_tts`) and
+/// works with no huddle active. No-ops when the agent-speech setting is off.
+#[tauri::command]
+pub async fn speak_chat_message(
+    text: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let settings = current_settings(&state)?;
+    if !settings.agent_text_to_speech {
+        return Ok(());
+    }
+    tokio::task::spawn_blocking(move || {
+        super::chat_tts::speak(&app, &settings.voice_preferences, text)
+    })
+    .await
+    .map_err(|error| format!("Agent speech task failed: {error}"))?
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TtsVoiceMutation {

@@ -70,13 +70,12 @@ use lifecycle::kill_stale_tracked_processes_with;
 pub use lifecycle::{kill_stale_tracked_processes, sync_managed_agent_processes};
 
 /// Classify an agent's persona against the live catalog for the Agents-menu
-/// drift indicator. Returns `(out_of_date, orphaned)`.
-///
-/// Drift basis is the RECORD's `persona_source_version`, never the engram:
+/// drift indicator. Returns `(out_of_date, orphaned)`. Drift basis is the
+/// RECORD's `persona_source_version`, never the engram:
 /// - persona_id set + persona present: out_of_date when the snapshot hash
 ///   differs from the persona's current content hash.
-/// - persona_id set + persona gone: orphaned (no current hash to respawn into,
-///   so never out_of_date — we must not tell the user to respawn into nothing).
+/// - persona_id set + persona gone: orphaned (no current hash to respawn
+///   into, so never out_of_date — don't tell the user to respawn nothing).
 /// - no persona_id: neither — a hand-built agent has no persona to drift from.
 fn persona_drift_state(
     record: &ManagedAgentRecord,
@@ -98,11 +97,10 @@ fn persona_drift_state(
     (out_of_date, false)
 }
 
-/// Resolve the runtime-pair key this record maps to for the active
-/// workspace: always the active workspace relay (the legacy per-record relay
-/// pin is ignored — see `effective_agent_relay_url`). Returns `None` for
-/// records that cannot form a valid pair key yet (e.g. key-less agents that
-/// mint keys on first start).
+/// Resolve the runtime-pair key this record maps to for the active workspace:
+/// always the active workspace relay (legacy per-record relay pin ignored —
+/// see `effective_agent_relay_url`). `None` for records that cannot form a
+/// valid pair key yet (e.g. key-less agents that mint keys on first start).
 pub(crate) fn workspace_pair_key(
     app: &AppHandle,
     record: &ManagedAgentRecord,
@@ -117,8 +115,8 @@ pub(crate) fn workspace_pair_key(
 }
 
 /// Pure core of [`workspace_pair_key`]: workspace-relay resolution (legacy
-/// record pins ignored) plus canonical key construction, kept `AppHandle`-free
-/// so summary/stop scoping semantics are unit-testable.
+/// record pins ignored) plus canonical key construction, kept
+/// `AppHandle`-free so summary/stop scoping semantics are unit-testable.
 pub(crate) fn resolve_workspace_pair_key(
     pubkey: &str,
     record_relay_url: &str,
@@ -340,15 +338,14 @@ pub fn build_managed_agent_summary(
     })
 }
 
-/// Pure predicate: should the "Restart required" badge fire?
-///
-/// An orphaned linked instance (its persona/definition no longer exists)
-/// can never be restarted successfully — `spawn_agent_child` refuses to
-/// spawn it before any process side effect. Surfacing "Restart required"
-/// for one would offer an action guaranteed to fail, so this always
-/// returns `false` for an orphan regardless of drift. Extracted for unit
-/// testing without `AppHandle`/global state, following the
-/// `availability_drift` pattern in `discovery.rs`.
+/// Pure predicate: should the "Restart required" badge fire? An orphaned
+/// linked instance (its persona/definition no longer exists) can never be
+/// restarted successfully — `spawn_agent_child` refuses to spawn it before
+/// any process side effect. Surfacing "Restart required" for one would offer
+/// an action guaranteed to fail, so this always returns `false` for an
+/// orphan regardless of drift. Extracted for unit testing without
+/// `AppHandle`/global state, following the `availability_drift` pattern in
+/// `discovery.rs`.
 fn restart_eligible(persona_orphaned: bool, hash_drift: bool, availability_drift: bool) -> bool {
     !persona_orphaned && (hash_drift || availability_drift)
 }
@@ -363,18 +360,14 @@ pub fn find_managed_agent_mut<'a>(
         .ok_or_else(|| format!("agent {pubkey} not found"))
 }
 
-/// Pure decision function for the inbound author gate env vars.
-///
-/// Returns the env vars to **set** and the env vars to **remove**. Removal is
+/// Pure decision function for the inbound author gate env vars. Returns the
+/// env vars to **set** and the env vars to **remove**. Removal is
 /// belt-and-suspenders: an inherited parent env var must not leak into a
-/// child agent and silently change its security posture.
-///
-/// The `owner_hex` argument is the current workspace owner pubkey. It's used
-/// as a fallback for legacy records (`auth_tag.is_none()`) — without it, the
-/// harness's owner cache stays empty and `owner-only` / `allowlist` modes
-/// drop everything.
-///
-/// Returns `Err(...)` if the record's allowlist fails validation. The harness
+/// child agent and silently change its security posture. `owner_hex` is the
+/// current workspace owner pubkey, used as a fallback for legacy records
+/// (`auth_tag.is_none()`) — without it, the harness's owner cache stays
+/// empty and `owner-only` / `allowlist` modes drop everything. Returns
+/// `Err(...)` if the record's allowlist fails validation — the harness
 /// validates too, but doing it here means we never spawn a doomed process.
 pub(crate) fn build_respond_to_env(
     record: &ManagedAgentRecord,
@@ -445,11 +438,11 @@ pub(crate) fn configure_runtime_cli(
 }
 
 /// Spawn an agent process without holding any locks on records or runtimes.
-/// Returns the child process and log path on success. The caller is responsible
-/// for updating `ManagedAgentRecord` fields and inserting into the runtimes map.
-///
-/// `owner_hex`: the workspace owner's pubkey, used as a fallback for legacy
-/// records that have no NIP-OA `auth_tag`. See `build_respond_to_env`.
+/// Returns the child process and log path on success. The caller is
+/// responsible for updating `ManagedAgentRecord` fields and inserting into
+/// the runtimes map. `owner_hex`: the workspace owner's pubkey, used as a
+/// fallback for legacy records with no NIP-OA `auth_tag` — see
+/// `build_respond_to_env`.
 pub fn spawn_agent_child(
     app: &AppHandle,
     record: &ManagedAgentRecord,
@@ -473,13 +466,13 @@ pub fn spawn_agent_child(
     let global = crate::managed_agents::load_global_agent_config(app).unwrap_or_default();
 
     // Resolve model/provider/prompt ONCE, here, at the shared spawn boundary —
-    // the single source both the env writes below and `spawn_config_hash`
-    // read from. Previously prompt was read from the record's own (possibly
-    // stale, Phase-A-snapshot) bytes while model/provider were resolved live
-    // from `personas`; a definition edit landing between a caller's snapshot
-    // apply and this spawn could hand a fresh model/provider to a stale
-    // prompt. This also folds in orphan refusal via `require_resolved`: every
-    // caller (interactive start, launch restore, `start_managed_agent_process`)
+    // the single source both the env writes below and `spawn_config_hash` read
+    // from. Previously prompt was read from the record's own (possibly stale,
+    // Phase-A-snapshot) bytes while model/provider were resolved live from
+    // `personas`; a definition edit landing between a caller's snapshot apply
+    // and this spawn could hand a fresh model/provider to a stale prompt. This
+    // also folds in orphan refusal via `require_resolved`: every caller
+    // (interactive start, launch restore, `start_managed_agent_process`)
     // inherits it — no caller can bypass this by reaching `spawn_agent_child`
     // directly. Checked before any side effect (log marker, log file, process
     // spawn) so a refused spawn leaves no trace.
@@ -489,11 +482,11 @@ pub fn spawn_agent_child(
     .require_resolved()?;
 
     // Single typed resolver: validates runtime id (dangling harness → Err), resolves
-    // command, args (instance wins over definition default), and the full env layer stack.
-    // This is the sole path for harness-definition lookup — spawn, hash, summary, and
-    // model probes all consume this descriptor rather than assembling values inline.
-    // Like the orphan refusal above, this runs before any side effect so a refused
-    // spawn leaves no trace.
+    // command, args (instance wins over definition default), and the full env layer
+    // stack. This is the sole path for harness-definition lookup — spawn, hash,
+    // summary, and model probes all consume this descriptor rather than assembling
+    // values inline. Like the orphan refusal above, this runs before any side effect
+    // so a refused spawn leaves no trace.
     let descriptor =
         crate::managed_agents::resolve_effective_harness_descriptor(record, &personas, &global)
             .map_err(|e| {
@@ -597,21 +590,17 @@ pub fn spawn_agent_child(
     }
 
     // ── Readiness check: set setup-payload if agent is not ready ─────────────
-    //
     // Build the effective env the agent would have at start-time, run the
     // readiness predicate, and if anything is missing, serialize the payload
     // into BUZZ_ACP_SETUP_PAYLOAD.  buzz-acp detects this env var on startup
     // and enters the minimal setup-listener mode instead of the agent pool.
-    //
     // SECURITY: BUZZ_ACP_SETUP_PAYLOAD is in RESERVED_ENV_KEYS so user env
     // cannot set it, but we also explicitly remove it after writing user env
     // to guard against the parent-process environment. We then set it only
     // when desktop has computed NotReady — the desktop is the sole readiness
     // source and buzz-acp only transports the payload.
-    //
     // The JSON format mirrors `setup_mode::SetupPayload` in buzz-acp:
     //   { "agent_name": "...", "agent_pubkey": "...", "requirements": [{ "surface": "...", ... }] }
-    //
     // `spawned_setup_mode` is captured outside the block so it can be stamped
     // on `ManagedAgentProcess` — used by `install_acp_runtime` to target only
     // stuck agents for auto-restart.
@@ -747,7 +736,6 @@ pub fn spawn_agent_child(
     // performs below, so env write and restart badge cannot disagree. Linked
     // instances never consult the record's own model/provider/prompt bytes;
     // definition-less instances fall back to their own fields, then global.
-    //
     // Derive the mesh decision BEFORE moving fields out — `relay_mesh_model_id`
     // is the single authoritative gate; the mesh-llm block below MUST use it
     // rather than re-deriving from `effective_provider` to keep preflight and
@@ -814,11 +802,9 @@ pub fn spawn_agent_child(
     command.env("BUZZ_ACP_RELAY_OBSERVER", "true");
 
     // ── Git credential helper for Buzz relay ──────────────────────────
-    //
     // Agents need to clone/push repos hosted on the Buzz relay's git
     // server, which authenticates via NIP-98. The `git-credential-nostr`
     // binary signs auth events using the agent's nostr key.
-    //
     // We configure git via GIT_CONFIG_COUNT env vars (ephemeral, no
     // filesystem writes) scoped to the relay's git URL so we don't
     // interfere with other remotes (e.g. GitHub).

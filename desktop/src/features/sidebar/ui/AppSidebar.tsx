@@ -37,6 +37,7 @@ import {
 } from "@/features/sidebar/ui/AppSidebarPinnedHeader";
 import { MoreUnreadButton } from "@/features/sidebar/ui/MoreUnreadButton";
 import { SidebarSection } from "@/features/sidebar/ui/SidebarSection";
+import { RecentThreadsSection } from "@/features/sidebar/ui/RecentThreadsSection";
 import {
   ChannelGroupSection,
   CustomChannelSection,
@@ -146,11 +147,7 @@ type AppSidebarProps = {
   onSelectHome: () => void;
   onSelectChannel: (channelId: string) => void;
   onOpenSearchResult: (hit: SearchHit) => void;
-  /**
-   * Full channel set used for global search. Unlike `channels` (which is
-   * scoped to the viewer's joined sidebar list), this includes open channels
-   * the viewer hasn't joined, so search can surface them.
-   */
+  /** Full channel set for global search — unlike `channels` (scoped to the viewer's joined sidebar list), this includes open channels the viewer hasn't joined. */
   searchChannels: Channel[];
   searchFocusRequest: number;
   onSelectSettings: (section?: SettingsSection) => void;
@@ -308,9 +305,8 @@ export function AppSidebar({
 
   // Allow the create-channel dialog to be opened from outside (e.g. the
   // ⌘⇧N global shortcut in AppShell), mirroring the controlled new-DM lift.
-  // When the external flag flips on, open the "stream" create dialog; the
-  // close direction is reported back via `onCreateChannelOpenChange` in the
-  // dialog's `onOpenChange` below.
+  // When the external flag flips on, open the "stream" create dialog; the close
+  // direction is reported back via `onCreateChannelOpenChange` in `onOpenChange`.
   React.useEffect(() => {
     if (isCreateChannelOpenProp) {
       openCreateDialog("stream");
@@ -771,6 +767,10 @@ export function AppSidebar({
                       onLeaveChannel={requestLeaveChannel}
                     />
                   </SidebarDndContext>
+                  <RecentThreadsSection
+                    currentPubkey={currentPubkey}
+                    onOpenSearchResult={onOpenSearchResult}
+                  />
                   <FeatureGate feature="forum">
                     <ChannelGroupSection
                       createLabel="New forum"

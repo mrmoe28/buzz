@@ -37,6 +37,7 @@ import {
 } from "@/features/sidebar/ui/AppSidebarPinnedHeader";
 import { MoreUnreadButton } from "@/features/sidebar/ui/MoreUnreadButton";
 import { SidebarSection } from "@/features/sidebar/ui/SidebarSection";
+import { RecentThreadsSection } from "@/features/sidebar/ui/RecentThreadsSection";
 import {
   ChannelGroupSection,
   CustomChannelSection,
@@ -770,6 +771,10 @@ export function AppSidebar({
                       onLeaveChannel={requestLeaveChannel}
                     />
                   </SidebarDndContext>
+                  <RecentThreadsSection
+                    currentPubkey={currentPubkey}
+                    onOpenSearchResult={onOpenSearchResult}
+                  />
                   <FeatureGate feature="forum">
                     <ChannelGroupSection
                       createLabel="New forum"

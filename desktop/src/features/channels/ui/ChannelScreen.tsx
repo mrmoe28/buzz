@@ -673,6 +673,7 @@ export function ChannelScreen({
     timelineMessages,
   });
   useThreadTargetSync({
+    activeChannel,
     clearOptimisticThreadOverride,
     editTargetId,
     editTargetMessage,

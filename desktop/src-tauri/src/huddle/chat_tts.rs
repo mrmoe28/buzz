@@ -7,7 +7,10 @@
 //! costs nothing. A voice-preference change re-selects the reference style on
 //! the existing pipeline rather than rebuilding it.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, OnceLock,
+};
 
 use tauri::AppHandle;
 
@@ -17,6 +20,12 @@ struct ChatTts {
     pipeline: TtsPipeline,
     /// Reference-voice name the live pipeline was built or last switched to.
     voice: String,
+    /// `true` while audio is actually playing. Shared with the pipeline worker.
+    active: Arc<AtomicBool>,
+    /// Barge-in flag: set to silence the player and drop everything queued.
+    /// The worker consumes it, so it is only ever set while `active` is true —
+    /// a stale flag set during silence would swallow the next message.
+    cancel: Arc<AtomicBool>,
 }
 
 static CHAT_TTS: OnceLock<Mutex<Option<ChatTts>>> = OnceLock::new();
@@ -30,7 +39,16 @@ fn slot() -> &'static Mutex<Option<ChatTts>> {
 /// Returns `Ok(())` without speaking when the model files are still
 /// downloading, so a caller firing on every agent message never surfaces a
 /// transient startup error as a failure.
-pub fn speak(app: &AppHandle, voice_preferences: &[String], text: String) -> Result<(), String> {
+///
+/// `voice_reference` speaks this one message in a specific voice without
+/// changing the pipeline's selected voice, so each agent can sound different
+/// while the warmed engine is shared.
+pub fn speak(
+    app: &AppHandle,
+    voice_preferences: &[String],
+    text: String,
+    voice_reference: Option<String>,
+) -> Result<(), String> {
     if text.trim().is_empty() {
         return Ok(());
     }
@@ -58,15 +76,22 @@ pub fn speak(app: &AppHandle, voice_preferences: &[String], text: String) -> Res
             }
         }
         None => {
+            let active = Arc::new(AtomicBool::new(false));
+            let cancel = Arc::new(AtomicBool::new(false));
             let pipeline = TtsPipeline::new_with_voice(
                 model_dir,
-                Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                Arc::clone(&active),
+                Arc::clone(&cancel),
                 &voice,
                 None,
                 None,
             )?;
-            *guard = Some(ChatTts { pipeline, voice });
+            *guard = Some(ChatTts {
+                pipeline,
+                voice,
+                active,
+                cancel,
+            });
         }
     }
 
@@ -74,7 +99,39 @@ pub fn speak(app: &AppHandle, voice_preferences: &[String], text: String) -> Res
         .as_ref()
         .expect("chat tts installed above")
         .pipeline
-        .speak(text)
+        .speak_with_voice(text, voice_reference)
+}
+
+/// `true` while the timeline pipeline is playing audio.
+pub fn is_speaking() -> bool {
+    slot()
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard
+                .as_ref()
+                .map(|chat| chat.active.load(Ordering::Acquire))
+        })
+        .unwrap_or(false)
+}
+
+/// Stop the current utterance and drop everything still queued.
+///
+/// No-op while nothing is playing: the worker only consumes the cancel flag on
+/// its way through the queue, so setting it during silence would drop the next
+/// message instead of the current one. Mirrors the huddle push-to-talk gate.
+pub fn stop() -> bool {
+    let Ok(guard) = slot().lock() else {
+        return false;
+    };
+    let Some(chat) = guard.as_ref() else {
+        return false;
+    };
+    if !chat.active.load(Ordering::Acquire) {
+        return false;
+    }
+    chat.cancel.store(true, Ordering::Release);
+    true
 }
 
 /// Drop the warm pipeline, releasing the model and audio device.

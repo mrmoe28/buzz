@@ -41,7 +41,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, SyncSender},
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -234,12 +234,26 @@ impl TtsPipeline {
     /// Non-blocking. Returns `Err` if the queue is full (bounded at
     /// `TEXT_QUEUE_DEPTH`) — caller may log and discard.
     pub fn speak(&self, text: String) -> Result<(), String> {
+        self.speak_with_voice(text, None)
+    }
+
+    /// Queue `text` with an explicit reference voice for this message only.
+    ///
+    /// Unlike [`Self::select_voice`], this leaves the pipeline's selected voice
+    /// alone and cancels nothing already queued — the worker swaps reference
+    /// styles between items from its cache, so consecutive messages from
+    /// different agents each keep their own voice without losing order.
+    pub fn speak_with_voice(
+        &self,
+        text: String,
+        voice_reference: Option<String>,
+    ) -> Result<(), String> {
         self.text_tx
             .try_send(QueuedText {
                 generation: self.voice_generation.load(Ordering::Acquire),
                 route_id: 0,
                 speaker_pubkey: None,
-                voice_reference: None,
+                voice_reference,
                 text,
             })
             .map_err(|e| {
@@ -905,88 +919,6 @@ fn tts_worker(
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-/// Check for cancel or shutdown. Returns `true` if the caller should break/continue.
-/// On cancel: drains the text queue and clears the cancel flag.
-///
-/// `player` pairs the Player with the `player_ops` mutex shared with the
-/// barge-in monitor thread; the cancel/shutdown clear runs under that lock so
-/// it is serialized with the monitor's stale-branch re-check (see the monitor
-/// block in `tts_worker`).
-fn handle_cancel_or_shutdown(
-    cancel_signals: CancelSignals<'_>,
-    shutdown: &AtomicBool,
-    tts_active: &AtomicBool,
-    text_state: CancelTextState<'_>,
-    voice_change_ack: &VoiceChangeAck,
-    active_route_id: Option<u64>,
-    player: Option<(&rodio::Player, &Mutex<()>)>,
-) -> bool {
-    let (cancel, voice_cancel) = cancel_signals;
-    let (text_rx, deferred_text, current_text) = text_state;
-    if shutdown.load(Ordering::Acquire) {
-        eprintln!(
-            "buzz-desktop: tts stage=cancellation reason=shutdown route_id={}",
-            active_route_id.unwrap_or(0)
-        );
-        if let Some((p, ops)) = player {
-            let _ops = lock_player_ops(ops);
-            p.clear();
-        }
-        tts_active.store(false, Ordering::Release);
-        return true;
-    }
-    if cancel.load(Ordering::Acquire) || voice_cancel.load(Ordering::Acquire) {
-        // Serialize with begin_voice_change so the generation boundary and
-        // cancel consumption are observed as one transition.
-        let pending_voice_change = voice_change_ack
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        // Consume at the serialization point. A later barge-in remains true
-        // for the next pass instead of being overwritten after queue cleanup.
-        let barge_in = cancel.swap(false, Ordering::AcqRel);
-        voice_cancel.store(false, Ordering::Release);
-        eprintln!(
-            "buzz-desktop: tts stage=cancellation reason={} route_id={}",
-            if barge_in { "barge_in" } else { "voice_switch" },
-            active_route_id.unwrap_or(0)
-        );
-        let preserve_generation = (!barge_in)
-            .then(|| {
-                pending_voice_change
-                    .as_ref()
-                    .map(|pending| pending.generation)
-            })
-            .flatten();
-        retain_cancelled_text(deferred_text, current_text, text_rx, preserve_generation);
-        if let Some((p, ops)) = player {
-            let _ops = lock_player_ops(ops);
-            // `Player::clear()` removes queued sources AND pauses the player
-            // (rodio 0.22 `clear()` ends with `self.pause()`). With one
-            // persistent Player for the worker's lifetime, the un-pause is
-            // mandatory: without `play()`, every append after a barge-in
-            // would queue silently forever.
-            p.clear();
-            p.play();
-            // Consume the flag under the lock: once released with
-            // `cancel == false`, the monitor's stale branch no-ops instead
-            // of clearing the fresh post-cancel utterance.
-        }
-        tts_active.store(false, Ordering::Release);
-        return true;
-    }
-    false
-}
-
-/// Acquire the `player_ops` lock, recovering from poison.
-///
-/// The data under the mutex is `()` — it only serializes Player mutations —
-/// so a panicked holder leaves nothing inconsistent to observe and recovery
-/// is always safe. Without this, a worker panic would wedge the monitor (or
-/// vice versa) on `unwrap()`.
-fn lock_player_ops(ops: &Mutex<()>) -> MutexGuard<'_, ()> {
-    ops.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 

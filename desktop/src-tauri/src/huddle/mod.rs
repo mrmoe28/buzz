@@ -40,6 +40,7 @@ pub mod state;
 pub mod stt;
 pub mod transcription;
 pub mod tts;
+pub mod tts_controls;
 pub mod tts_settings;
 mod tts_voice_import;
 mod tts_voice_registry;

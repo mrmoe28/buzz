@@ -652,6 +652,7 @@ pub async fn preview_pocket_voice(
 #[tauri::command]
 pub async fn speak_chat_message(
     text: String,
+    speaker_pubkey: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -659,8 +660,11 @@ pub async fn speak_chat_message(
     if !settings.agent_text_to_speech {
         return Ok(());
     }
+    let speaker = speaker_pubkey.as_deref();
+    let voice_reference =
+        super::tts_controls::resolve_speaker_voice_reference(&app, &state, speaker);
     tokio::task::spawn_blocking(move || {
-        super::chat_tts::speak(&app, &settings.voice_preferences, text)
+        super::chat_tts::speak(&app, &settings.voice_preferences, text, voice_reference)
     })
     .await
     .map_err(|error| format!("Agent speech task failed: {error}"))?

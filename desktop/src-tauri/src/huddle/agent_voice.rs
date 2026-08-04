@@ -62,6 +62,32 @@ fn stable_voice_index(agent_pubkey: &str, huddle_generation: u64, len: usize) ->
     (hash as usize) % len
 }
 
+/// Pick a stable voice for an agent speaking on the ordinary timeline.
+///
+/// The huddle assignment in [`sync_agent_voice_assignments`] is session state —
+/// it needs a live roster and resets with the huddle. Timeline speech has
+/// neither, so the choice is derived purely from the pubkey: the same agent
+/// always gets the same voice, across restarts, without anything to persist.
+/// Agents beyond the number of installed voices necessarily share one.
+pub(crate) fn timeline_agent_voice_key(
+    app: &AppHandle,
+    state: &AppState,
+    agent_pubkey: &str,
+) -> Option<String> {
+    let catalog = catalog(app, state).ok()?;
+    let mut keys: Vec<_> = catalog
+        .voices
+        .iter()
+        .map(|voice| voice.key.clone())
+        .collect();
+    // Registry order depends on import order; sort so the mapping is stable.
+    keys.sort();
+    if keys.is_empty() {
+        return None;
+    }
+    Some(keys[stable_voice_index(agent_pubkey, 0, keys.len())].clone())
+}
+
 pub(crate) fn sync_agent_voice_assignments(
     huddle: &mut HuddleState,
     agent_pubkeys: &[String],

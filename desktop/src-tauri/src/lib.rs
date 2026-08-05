@@ -5,6 +5,7 @@ mod archive;
 mod builderlab;
 mod commands;
 mod deep_link;
+mod dictation;
 mod egress_guard;
 mod event_sync;
 mod events;
@@ -300,6 +301,7 @@ pub fn run() {
         })
         .manage(build_app_state())
         .manage(ClipboardState::new())
+        .manage(dictation::DictationStore::default())
         .manage(PendingCommunityDeepLinks::default())
         .manage(BuilderlabSession::default())
         .manage(BuilderlabLogin::default())
@@ -838,6 +840,9 @@ pub fn run() {
             reconnect_huddle_audio,
             start_stt_pipeline,
             set_huddle_transcription_enabled,
+            dictation::start_dictation,
+            dictation::stop_dictation,
+            dictation::dictation_status,
             download_voice_models,
             get_model_status,
             set_tts_enabled,

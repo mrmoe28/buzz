@@ -737,6 +737,7 @@ const MAX_AUDIO_BATCH_BYTES: usize = 100 * 1024;
 pub fn push_audio_pcm(
     request: tauri::ipc::Request<'_>,
     state: State<'_, AppState>,
+    dictation: State<'_, crate::dictation::DictationStore>,
 ) -> Result<(), String> {
     match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => {
@@ -756,6 +757,13 @@ pub fn push_audio_pcm(
                 if let Some(ref pcm_tx) = hs.audio_relay_pcm_tx {
                     let _ = pcm_tx.try_send(bytes.to_vec());
                 }
+            }
+            // Fan out to composer dictation. `start_dictation` refuses to run
+            // while a huddle is live, so in practice exactly one of these two
+            // branches consumes a given batch — but both are checked so neither
+            // path depends on the other's state being correct.
+            if let Ok(ds) = dictation.lock() {
+                ds.push_audio(bytes)?;
             }
             Ok(())
         }

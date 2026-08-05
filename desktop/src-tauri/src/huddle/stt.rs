@@ -83,10 +83,14 @@ impl SttPipeline {
     /// caller can move it directly into an async task. This avoids holding a
     /// `Mutex<Receiver>` across await points (which would block a Tokio worker
     /// thread on every `recv_timeout` call).
+    ///
+    /// `tuning` selects the endpointing profile — [`SttTuning::default`] for
+    /// huddle transcription, [`SttTuning::dictation`] for composer dictation.
     pub fn new(
         model_dir: PathBuf,
         tts_active: Arc<AtomicBool>,
         ptt_active: Option<Arc<AtomicBool>>,
+        tuning: SttTuning,
     ) -> Result<(Self, tokio_mpsc::Receiver<String>), String> {
         let (audio_tx, audio_rx) = mpsc::sync_channel::<Vec<u8>>(AUDIO_QUEUE_DEPTH);
         let (text_tx, text_rx) = tokio_mpsc::channel::<String>(64);
@@ -104,6 +108,7 @@ impl SttPipeline {
                     shutdown_worker,
                     tts_active,
                     ptt_active_worker,
+                    tuning,
                 )
             })
             .map_err(|e| format!("failed to spawn stt-worker thread: {e}"))?;
@@ -164,6 +169,43 @@ impl Drop for SttPipeline {
 /// Previous value (28 frames / 450 ms) felt sluggish in conversation.
 const SILENCE_FLUSH_FRAMES: usize = 19;
 
+/// Silence threshold for composer dictation: 800 ms ≈ 50 frames.
+///
+/// Deliberately longer than the conversational default. Huddle STT optimises
+/// for turn-taking latency, where a clipped tail is recoverable because the
+/// other party can ask again. Dictation optimises for transcript integrity —
+/// a mid-sentence flush splits one thought into two ragged fragments in the
+/// composer, which the user then has to repair by hand.
+const DICTATION_SILENCE_FLUSH_FRAMES: usize = 50;
+
+/// Tuning knobs that differ between huddle transcription and composer dictation.
+///
+/// Everything else about the pipeline (resampler, VAD, recognizer) is shared;
+/// only the endpointing threshold changes between the two callers.
+#[derive(Debug, Clone, Copy)]
+pub struct SttTuning {
+    /// Consecutive silent VAD frames required before an utterance is decoded.
+    pub silence_flush_frames: usize,
+}
+
+impl SttTuning {
+    /// Tuning for composer dictation — longer endpointing, fewer split sentences.
+    pub fn dictation() -> Self {
+        Self {
+            silence_flush_frames: DICTATION_SILENCE_FLUSH_FRAMES,
+        }
+    }
+}
+
+impl Default for SttTuning {
+    /// Tuning for huddle transcription — short endpointing for conversational turns.
+    fn default() -> Self {
+        Self {
+            silence_flush_frames: SILENCE_FLUSH_FRAMES,
+        }
+    }
+}
+
 /// earshot requires exactly 256 samples per frame at 16 kHz.
 const VAD_FRAME_SAMPLES: usize = 256;
 
@@ -196,6 +238,7 @@ const TTS_COOLDOWN: Duration = Duration::from_millis(150);
 /// shows it's safe on the minimum-spec target.
 const STT_NUM_THREADS: i32 = 1;
 
+#[allow(clippy::too_many_arguments)]
 fn stt_worker(
     model_dir: PathBuf,
     audio_rx: Receiver<Vec<u8>>,
@@ -203,6 +246,7 @@ fn stt_worker(
     shutdown: Arc<AtomicBool>,
     tts_active: Arc<AtomicBool>,
     ptt_active: Option<Arc<AtomicBool>>,
+    tuning: SttTuning,
 ) {
     // ── 1. Initialise rubato resampler (48 kHz → 16 kHz, mono) ───────────────
     use rubato::{Fft, FixedSync, Resampler};
@@ -343,6 +387,7 @@ fn stt_worker(
                     &tts_active,
                     &mut tts_stopped_at,
                     ptt_active.as_ref(),
+                    tuning,
                 );
             }
         }
@@ -404,6 +449,7 @@ fn process_16k_samples(
     tts_active: &Arc<AtomicBool>,
     tts_stopped_at: &mut Option<std::time::Instant>,
     ptt_active: Option<&Arc<AtomicBool>>,
+    tuning: SttTuning,
 ) {
     leftover.extend_from_slice(samples);
 
@@ -482,7 +528,7 @@ fn process_16k_samples(
             // key-hold as one utterance. The PTT release edge in the main
             // loop handles the flush. In VAD mode, flush after the silence
             // threshold so each natural pause becomes a separate message.
-            if ptt_active.is_none() && *silence_frames >= SILENCE_FLUSH_FRAMES {
+            if ptt_active.is_none() && *silence_frames >= tuning.silence_flush_frames {
                 // End of utterance — transcribe.
                 flush_to_stt(speech_buf, *voiced_frames, recognizer, text_tx);
                 speech_buf.clear();

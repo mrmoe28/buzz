@@ -5,6 +5,8 @@ import { ALargeSmall, ArrowUp, AtSign, Paperclip, X } from "lucide-react";
 
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import type { UseDictationResult } from "../lib/useDictation";
+import { ComposerDictationButton } from "./ComposerDictationButton";
 import { ComposerEmojiPicker } from "./ComposerEmojiPicker";
 import { FormattingToolbar } from "./FormattingToolbar";
 import { SelectionFormattingTray } from "./SelectionFormattingTray";
@@ -19,6 +21,7 @@ const presenceSpring = {
 export const MessageComposerToolbar = React.memo(
   function MessageComposerToolbar({
     composerDisabled,
+    dictation,
     editor,
     extraActions,
     formattingDisabled,
@@ -36,6 +39,8 @@ export const MessageComposerToolbar = React.memo(
     sendDisabled,
   }: {
     composerDisabled: boolean;
+    /** Dictation controls. Omitted where the composer has no mic affordance. */
+    dictation?: UseDictationResult;
     editor: Editor | null;
     extraActions?: React.ReactNode;
     formattingDisabled: boolean;
@@ -192,6 +197,13 @@ export const MessageComposerToolbar = React.memo(
                   </TooltipTrigger>
                   <TooltipContent>Attach image</TooltipContent>
                 </Tooltip>
+                {dictation ? (
+                  <ComposerDictationButton
+                    dictation={dictation}
+                    disabled={composerDisabled}
+                    onMouseDown={onCaptureSelection}
+                  />
+                ) : null}
                 <ComposerEmojiPicker
                   disabled={composerDisabled}
                   onClose={() => editor?.commands.focus()}

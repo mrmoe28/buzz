@@ -352,7 +352,12 @@ pub(crate) async fn maybe_start_stt_pipeline(
     drop(old_stt);
 
     let constructed = tokio::task::spawn_blocking(move || {
-        stt::SttPipeline::new(model_dir, tts_active, ptt_active_for_stt)
+        stt::SttPipeline::new(
+            model_dir,
+            tts_active,
+            ptt_active_for_stt,
+            stt::SttTuning::default(),
+        )
     })
     .await;
     let (pipeline, text_rx) = match constructed {

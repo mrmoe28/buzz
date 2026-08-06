@@ -13,6 +13,7 @@ import {
   type AgentSessionReturnTarget,
   resolveAgentSessionReturnTarget,
 } from "./agentSessionSelection";
+import { useAutoFollowDmAgentActivity } from "./useAutoFollowDmAgentActivity";
 import type { PanelValueSetter } from "./useChannelPanelHistoryState";
 
 export type ChannelAgentSessionAgent = Pick<
@@ -199,10 +200,30 @@ export function useChannelAgentSessions({
     usePanelReturnTarget<AgentSessionReturnTarget>(activeChannelId);
   const isAgentSessionOpen = openAgentSessionPubkey != null;
 
+  // Opens the panel on its own when the agent in a DM starts working, so
+  // watching live costs no clicks. Every close below reports the dismissal
+  // so it stays closed for the rest of that turn.
+  const { markAutoFollowDismissed } = useAutoFollowDmAgentActivity({
+    activeChannel,
+    activeChannelId,
+    agentSessionAgents,
+    isAgentSessionOpen,
+    openThreadHeadId,
+    profilePanelPubkey,
+    setOpenAgentSessionChannelId,
+    setOpenAgentSessionPubkey,
+  });
+
   const closeAgentSession = React.useCallback(() => {
+    markAutoFollowDismissed(openAgentSessionPubkey);
     returnTarget.clear();
     setOpenAgentSessionPubkey(null);
-  }, [returnTarget, setOpenAgentSessionPubkey]);
+  }, [
+    markAutoFollowDismissed,
+    openAgentSessionPubkey,
+    returnTarget,
+    setOpenAgentSessionPubkey,
+  ]);
 
   const openAgentSession = React.useCallback(
     (pubkey: string, channelId?: string | null) => {
@@ -246,6 +267,7 @@ export function useChannelAgentSessions({
   // target (opened from the composer with no pane, or a direct/restored
   // `agentSession` URL) it simply closes — never a blind history pop.
   const backFromAgentSession = React.useCallback(() => {
+    markAutoFollowDismissed(openAgentSessionPubkey);
     const target = returnTarget.consume();
     setOpenAgentSessionPubkey(null);
     if (target?.kind === "thread") {
@@ -256,6 +278,8 @@ export function useChannelAgentSessions({
       setProfilePanelPubkey(target.pubkey);
     }
   }, [
+    markAutoFollowDismissed,
+    openAgentSessionPubkey,
     returnTarget,
     setOpenAgentSessionPubkey,
     setOpenThreadHeadId,
@@ -274,6 +298,7 @@ export function useChannelAgentSessions({
 
   const openThreadAndCloseAgentSession = React.useCallback(
     (message: TimelineMessage) => {
+      markAutoFollowDismissed(openAgentSessionPubkey);
       returnTarget.clear();
       setOpenAgentSessionPubkey(null);
       setProfilePanelPubkey(null);
@@ -282,6 +307,8 @@ export function useChannelAgentSessions({
     },
     [
       handleOpenThread,
+      markAutoFollowDismissed,
+      openAgentSessionPubkey,
       returnTarget,
       setChannelManagementOpen,
       setOpenAgentSessionPubkey,

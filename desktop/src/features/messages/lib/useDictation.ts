@@ -180,7 +180,10 @@ export function useDictation(
       await invoke("start_dictation");
       if (tokenRef.current !== myToken) throw new Error("superseded");
 
-      const worklet = await setupAudioWorklet(track, true);
+      // Open mic, continuous VAD — upstream split the old `initialTransmitting`
+      // boolean into a mode plus a manual-unmute flag; dictation is the
+      // always-transmitting case both halves used to express together.
+      const worklet = await setupAudioWorklet(track, "voice_activity", true);
       if (tokenRef.current !== myToken) {
         worklet.stop();
         throw new Error("superseded");

@@ -140,7 +140,13 @@ pub async fn start_dictation(
     // Continuous VAD mode: `ptt_active: None` means the worker decodes on every
     // natural pause rather than gating on a held key.
     let constructed = tokio::task::spawn_blocking(move || {
-        stt::SttPipeline::new(model_dir, tts_active, None, stt::SttTuning::dictation())
+        stt::SttPipeline::new(
+            model_dir,
+            tts_active,
+            None,
+            None,
+            stt::SttTuning::dictation(),
+        )
     })
     .await
     .map_err(|e| format!("spawn_blocking failed: {e}"))?;

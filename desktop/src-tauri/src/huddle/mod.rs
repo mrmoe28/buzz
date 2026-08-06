@@ -28,6 +28,7 @@ pub mod agent_voice;
 pub mod agents;
 pub mod audio_output;
 pub mod chat_tts;
+mod commands;
 pub mod jitter;
 pub mod models;
 pub mod pipeline;
@@ -44,31 +45,16 @@ pub mod tts_controls;
 pub mod tts_settings;
 mod tts_voice_import;
 mod tts_voice_registry;
+mod util;
 mod window;
+use util::normalize_huddle_channel_name;
 pub mod wire;
-
-// ── Shared utilities ──────────────────────────────────────────────────────────
-
-/// Drain and discard all pending messages until shutdown or disconnect.
-/// Shared by both the STT and TTS worker threads for graceful degradation
-/// when model files are missing or initialization fails.
-pub(super) fn drain_until_shutdown<T>(
-    rx: std::sync::mpsc::Receiver<T>,
-    shutdown: &std::sync::atomic::AtomicBool,
-) {
-    loop {
-        if shutdown.load(std::sync::atomic::Ordering::Acquire) {
-            break;
-        }
-        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            Ok(_) => continue,
-            Err(_) => break,
-        }
-    }
-}
 
 // ── Re-exports ────────────────────────────────────────────────────────────────
 
+pub use commands::{
+    interrupt_huddle_speech, remove_agent_from_huddle, set_huddle_manual_mic_unmuted,
+};
 pub use state::{HuddleJoinInfo, HuddlePhase, HuddleState, VoiceInputMode};
 pub use transcription::{set_huddle_transcription_enabled, start_stt_pipeline};
 pub use tts_settings::set_tts_enabled;
@@ -96,22 +82,6 @@ use relay_api::{
     MAX_HUDDLE_AGENTS,
 };
 use window::close_huddle_window;
-
-fn normalize_huddle_channel_name(candidate: Option<String>, fallback: &str) -> String {
-    let normalized = candidate
-        .unwrap_or_default()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    let name = if normalized.is_empty() {
-        fallback
-    } else {
-        normalized.as_str()
-    };
-
-    name.chars().take(80).collect()
-}
 
 // ── Tauri commands ────────────────────────────────────────────────────────────
 
@@ -878,11 +848,27 @@ pub async fn speak_agent_message(
 
     let sender = {
         let hs = state.huddle()?;
+        let agent_is_present = hs
+            .agent_pubkeys
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .any(|pubkey| pubkey.eq_ignore_ascii_case(&speaker_pubkey));
+        if !agent_is_present {
+            eprintln!(
+                "buzz-desktop: tts stage=queue status=dropped reason=speaker_removed route_id={route_id}"
+            );
+            return Ok(());
+        }
         hs.tts_pipeline
             .as_ref()
             .map(|pipeline| pipeline.text_sender())
+            .map(|sender| {
+                let speaker_generation = sender.speaker_generation(&speaker_pubkey);
+                (sender, speaker_generation)
+            })
     };
-    let Some(sender) = sender else {
+    let Some((sender, speaker_generation)) = sender else {
         eprintln!(
             "buzz-desktop: tts stage=invoke status=failed reason=unavailable route_id={route_id}"
         );
@@ -890,7 +876,13 @@ pub async fn speak_agent_message(
     };
     enqueue_agent_tts_text(route_id, text, move |route_id, text| {
         sender
-            .send(route_id, speaker_pubkey, voice_reference, text)
+            .send(
+                route_id,
+                speaker_pubkey,
+                speaker_generation,
+                voice_reference,
+                text,
+            )
             .map_err(|error| format!("TTS queue closed while waiting to enqueue: {error}"))
     })
     .await

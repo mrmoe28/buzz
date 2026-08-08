@@ -140,5 +140,10 @@ fi
 # it exported makes every launch boot as the .env identity instead of the
 # owner's, which drops the app into the "enter your private key" re-import
 # screen on each restart.
-env -u BUZZ_PRIVATE_KEY "$APP_BIN"
+#
+# ANTHROPIC_API_KEY is stripped for a different reason: when Buzz is launched
+# from a shell that has one exported (e.g. a Claude Code session), it flows all
+# the way down to claude-agent-acp, which prefers it over the Max subscription
+# OAuth credentials and puts every agent turn on pay-per-token API billing.
+env -u BUZZ_PRIVATE_KEY -u ANTHROPIC_API_KEY "$APP_BIN"
 # When the app window closes, control returns here and the EXIT trap tears down.

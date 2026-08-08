@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 set -u
 
-anthropic_file="${ANTHROPIC_CREDENTIALS_FILE:-$HOME/Downloads/jarvis-keys.env}"
 openai_file="${EKO_CREDENTIALS_FILE:-$HOME/.config/eko/credentials.env}"
 
-if [[ -r "$anthropic_file" ]]; then
-  anthropic_value=$(sed -n 's/^ANTHROPIC_API_KEY=//p' "$anthropic_file" | head -1)
-  [[ -n "$anthropic_value" ]] && export ANTHROPIC_API_KEY="$anthropic_value"
-fi
+# Auth: bill Claude turns to the Max subscription, not a metered API key.
+#
+# claude-agent-acp routes on ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN (see
+# PROVIDER_ROUTING_ENV_VARS in its acp-agent.js) — whenever either is set, the
+# Claude Agent SDK uses it and the OAuth credentials in
+# ~/.claude/.credentials.json are ignored. This script used to export a key
+# read from ~/Downloads/jarvis-keys.env, which put every agent turn on
+# pay-per-token API billing. Clearing both here also drops any key inherited
+# from the shell that launched the Buzz app.
+#
+# To go back to API-key billing, export ANTHROPIC_API_KEY below instead of
+# unsetting it.
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 
 export PATH="/home/mrmoe28/.npm-packages/bin:/home/mrmoe28/.local/bin:$PATH"
 export CODEX_HOME="${CODEX_HOME:-$HOME/.buzz-codex}"

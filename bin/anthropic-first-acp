@@ -17,7 +17,19 @@ openai_file="${EKO_CREDENTIALS_FILE:-$HOME/.config/eko/credentials.env}"
 # unsetting it.
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 
-export PATH="/home/mrmoe28/.npm-packages/bin:/home/mrmoe28/.local/bin:$PATH"
+export PATH="/home/mrmoe28/.npm-packages/bin:/home/mrmoe28/.local/bin:/home/mrmoe28/.claude/bin:$PATH"
+
+# Permit Assistant tools. The MCP server is registered against this agent's
+# working directory (~/.buzz) in ~/.claude.json, and its config refers to the
+# key as ${PERMIT_API_KEY} rather than embedding it, so the value lives only in
+# the vault and only ever exists in this process's environment.
+#
+# Buzz allows exactly one BUZZ_ACP_MCP_COMMAND per agent and that slot is taken
+# by Buzz's own dev-mcp, which is why the permit tools attach through the Claude
+# config instead of through Buzz.
+if command -v secret > /dev/null 2>&1 && secret has PERMIT_AGENT_API_KEY; then
+  export PERMIT_API_KEY="$(secret get PERMIT_AGENT_API_KEY)"
+fi
 export CODEX_HOME="${CODEX_HOME:-$HOME/.buzz-codex}"
 mkdir -p "$CODEX_HOME"
 

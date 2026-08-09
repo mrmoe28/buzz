@@ -2,6 +2,7 @@ import * as React from "react";
 import { EditorContent } from "@tiptap/react";
 import { useChannelLinks } from "@/features/messages/lib/useChannelLinks";
 import { handleAgentSnapshotPaste } from "@/features/messages/lib/agentSnapshotClipboard";
+import { handleComposerPasteTail } from "@/features/messages/lib/clipboardImagePaste";
 import { useComposerAutofocus } from "@/features/messages/lib/useComposerAutofocus";
 import type { ChannelSuggestion } from "@/features/messages/lib/useChannelLinks";
 import { useDrafts } from "@/features/messages/lib/useDrafts";
@@ -792,11 +793,10 @@ function MessageComposerImpl({
             _view.pasteHTML(cleanHtml);
             return true;
           }
-          const plainText = event.clipboardData?.getData("text/plain") ?? "";
-          if (plainText.includes("\n")) {
-            scrollComposerToBottom();
-          }
-          return false;
+          return handleComposerPasteTail(event, {
+            onMultilineText: scrollComposerToBottom,
+            uploadFile: (file) => void uploadFileRef.current(file),
+          });
         },
       },
     });

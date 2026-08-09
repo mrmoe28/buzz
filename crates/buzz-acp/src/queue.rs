@@ -164,6 +164,17 @@ pub struct EventQueue {
     /// by `flush_next` / `has_flushable_work` (recover, not log-and-drop —
     /// the events were never delivered to the agent).
     withheld_native_steer: HashMap<Uuid, Vec<QueuedEvent>>,
+    /// Withheld events whose steer the agent acked `Success`, keyed by channel.
+    ///
+    /// A `Success` ack means the steer write was accepted by the agent process
+    /// — not that the model consumed it. Dropping the event on the ack alone
+    /// loses the user's message outright if the turn then wedges: there is no
+    /// queued copy left to redeliver, and the channel stays blocked until the
+    /// in-flight deadline expires. So the event stays withheld and is only
+    /// discarded when the turn it was steered into actually completes
+    /// ([`mark_complete`]). If that turn never completes, in-flight expiry
+    /// recovers it like any other withheld event.
+    steer_delivered: HashMap<Uuid, HashSet<String>>,
     /// Duration after which an in-flight channel is auto-expired as orphaned.
     /// Must be strictly greater than `max_turn_duration` so a turn running to
     /// the hard cap returns via `mark_complete` before the backstop fires.
@@ -188,6 +199,7 @@ impl EventQueue {
             cancelled_batches: HashMap::new(),
             cancel_reasons: HashMap::new(),
             withheld_native_steer: HashMap::new(),
+            steer_delivered: HashMap::new(),
             in_flight_deadline: Duration::from_secs(DEFAULT_IN_FLIGHT_DEADLINE_SECS),
         }
     }
@@ -393,6 +405,9 @@ impl EventQueue {
         self.in_flight_channels.remove(&channel_id);
         self.in_flight_deadlines.remove(&channel_id);
         self.in_flight_batch_sizes.remove(&channel_id);
+        // The turn that consumed these steers has ended; their withheld copies
+        // are no longer needed as redelivery insurance.
+        self.discard_delivered_steers(channel_id);
         let now = Instant::now();
         match self.retry_after.get(&channel_id) {
             // Active throttle → channel was requeued; keep retry_counts intact.
@@ -633,6 +648,7 @@ impl EventQueue {
         self.cancelled_batches.remove(&channel_id);
         self.cancel_reasons.remove(&channel_id);
         self.withheld_native_steer.remove(&channel_id);
+        self.steer_delivered.remove(&channel_id);
         // Preserve in_flight_channels AND in_flight_deadlines: the in-flight
         // task will eventually complete (calling mark_complete) or the deadline
         // will expire (auto-cleaning the channel). Removing deadlines without
@@ -734,12 +750,44 @@ impl EventQueue {
         }
     }
 
-    /// Drop a specific event by id from both the side table and the main
-    /// queue.
+    /// Record that `event_id`'s steer was acked `Success`, keeping the event
+    /// withheld until the turn it was steered into completes.
     ///
-    /// Called on `SteerAck::Success` — the agent received the steer, so the
-    /// event has been "delivered" via the non-cancelling path and must not
-    /// be redelivered via normal dispatch. Idempotent across both stores.
+    /// This is the `SteerAck::Success` path. It deliberately does **not** drop
+    /// the event: a `Success` ack proves only that the agent process accepted
+    /// the steer write, not that the model consumed it. Holding the event
+    /// keeps it eligible for in-flight-expiry recovery, so a wedged turn
+    /// redelivers the user's message instead of swallowing it.
+    pub fn mark_steer_delivered(&mut self, channel_id: Uuid, event_id: &str) {
+        self.steer_delivered
+            .entry(channel_id)
+            .or_default()
+            .insert(event_id.to_string());
+    }
+
+    /// Discard the withheld events whose steers this channel's just-completed
+    /// turn consumed.
+    ///
+    /// Only entries marked by [`mark_steer_delivered`] are dropped. A steer
+    /// still awaiting its ack keeps its withheld event, which is the race the
+    /// side table exists to close: its ack decides `remove`/`release`, and
+    /// dropping it here would strand `PromptCompletedNeutral` with nothing to
+    /// release.
+    fn discard_delivered_steers(&mut self, channel_id: Uuid) {
+        let Some(delivered) = self.steer_delivered.remove(&channel_id) else {
+            return;
+        };
+        let Some(entries) = self.withheld_native_steer.get_mut(&channel_id) else {
+            return;
+        };
+        entries.retain(|qe| !delivered.contains(&qe.event.id.to_hex()));
+        if entries.is_empty() {
+            self.withheld_native_steer.remove(&channel_id);
+        }
+    }
+
+    /// Drop a specific event by id from both the side table and the main
+    /// queue. Idempotent across both stores.
     pub fn remove_event(&mut self, channel_id: Uuid, event_id: &str) {
         if let Some(entries) = self.withheld_native_steer.get_mut(&channel_id) {
             entries.retain(|qe| qe.event.id.to_hex() != event_id);
@@ -770,8 +818,12 @@ impl EventQueue {
     /// as `requeue_preserve_timestamps` at line 453).
     fn recover_withheld_for_expired_channel(&mut self, channel_id: Uuid) {
         let Some(entries) = self.withheld_native_steer.remove(&channel_id) else {
+            self.steer_delivered.remove(&channel_id);
             return;
         };
+        // Recovered events go back to normal dispatch, so any Success ack they
+        // carried is no longer the thing that decides their fate.
+        self.steer_delivered.remove(&channel_id);
         let n = entries.len();
         let queue = self.queues.entry(channel_id).or_default();
         for qe in entries.into_iter().rev() {
@@ -4397,6 +4449,89 @@ mod tests {
         assert_eq!(batch.channel_id, ch);
         assert_eq!(batch.events.len(), 1);
         assert_eq!(batch.events[0].event.id.to_hex(), event_id);
+    }
+
+    /// A steer acked `Success` whose turn then wedges must not lose the user's
+    /// message. The ack only proves the agent process took the write, so the
+    /// event stays withheld and in-flight expiry recovers it for redelivery.
+    #[test]
+    fn test_steer_delivered_event_recovered_when_turn_wedges() {
+        let mut q = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+
+        let qe = make_queued(ch, "do the task");
+        let event_id = qe.event.id.to_hex();
+        q.push(qe);
+
+        q.in_flight_channels.insert(ch);
+        q.in_flight_deadlines.insert(ch, Instant::now());
+        q.in_flight_batch_sizes.insert(ch, 1);
+        assert!(q.mark_native_steer_pending(ch, &event_id));
+        q.mark_steer_delivered(ch, &event_id);
+
+        // Still withheld — a Success ack must not drop it outright.
+        assert_eq!(q.withheld_native_steer.get(&ch).map(|v| v.len()), Some(1));
+
+        // The turn never completes; the backstop fires.
+        q.in_flight_deadlines
+            .insert(ch, Instant::now() - Duration::from_secs(1));
+        assert!(q.has_flushable_work());
+
+        let batch = q
+            .flush_next()
+            .expect("a wedged turn must redeliver the steered event");
+        assert_eq!(batch.events.len(), 1);
+        assert_eq!(batch.events[0].event.id.to_hex(), event_id);
+    }
+
+    /// The happy path is unchanged: once the turn that consumed the steer
+    /// completes, the withheld copy is discarded rather than redelivered.
+    #[test]
+    fn test_steer_delivered_event_dropped_on_turn_completion() {
+        let mut q = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+
+        let qe = make_queued(ch, "do the task");
+        let event_id = qe.event.id.to_hex();
+        q.push(qe);
+
+        q.in_flight_channels.insert(ch);
+        q.in_flight_deadlines.insert(ch, Instant::now());
+        q.in_flight_batch_sizes.insert(ch, 1);
+        assert!(q.mark_native_steer_pending(ch, &event_id));
+        q.mark_steer_delivered(ch, &event_id);
+
+        q.mark_complete(ch);
+
+        assert!(q.withheld_native_steer.is_empty());
+        assert_eq!(pending_count(&q), 0);
+        assert!(
+            q.flush_next().is_none(),
+            "consumed steer must not redeliver"
+        );
+    }
+
+    /// A steer still awaiting its ack when the turn completes keeps its
+    /// withheld event: the ack decides remove-vs-release, and dropping it here
+    /// would strand `PromptCompletedNeutral` with nothing to release.
+    #[test]
+    fn test_unacked_steer_survives_turn_completion() {
+        let mut q = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+
+        let qe = make_queued(ch, "pending ack");
+        let event_id = qe.event.id.to_hex();
+        q.push(qe);
+
+        q.in_flight_channels.insert(ch);
+        q.in_flight_deadlines.insert(ch, Instant::now());
+        assert!(q.mark_native_steer_pending(ch, &event_id));
+
+        q.mark_complete(ch);
+
+        assert_eq!(q.withheld_native_steer.get(&ch).map(|v| v.len()), Some(1));
+        q.release_native_steer(ch, &event_id);
+        assert_eq!(pending_count(&q), 1);
     }
 
     /// Bulk-release on expiry must preserve original FIFO. The

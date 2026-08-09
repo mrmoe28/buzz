@@ -2821,7 +2821,11 @@ async fn tokio_main() -> Result<()> {
                 //     treat as PromptCompletedNeutral to avoid leaking
                 //     the withheld event in `withheld_native_steer`.
                 let (release_withheld, drop_withheld, signal_fallback) = match &ack {
-                    Ok(pool::SteerAck::Success) => (false, true, false),
+                    // Success means the agent process accepted the steer write,
+                    // not that the model consumed it. Hold the withheld event
+                    // until the turn completes (see `mark_steer_delivered`) so a
+                    // wedged turn redelivers it instead of losing it.
+                    Ok(pool::SteerAck::Success) => (false, false, false),
                     // -32601 = method_not_found: agent does not implement the
                     // steer extension. Fire cancel+merge so the message still
                     // reaches the agent.
@@ -2855,6 +2859,7 @@ async fn tokio_main() -> Result<()> {
                     "non-cancelling steer ack received"
                 );
                 if matches!(ack, Ok(pool::SteerAck::Success)) {
+                    queue.mark_steer_delivered(channel_id, &event_id);
                     queue.extend_in_flight_deadline(channel_id, config.max_turn_duration_secs);
                 }
                 if drop_withheld {

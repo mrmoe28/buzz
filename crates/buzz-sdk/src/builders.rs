@@ -573,6 +573,11 @@ pub fn build_profile(
 }
 
 /// Build a NIP-29 add-member event (kind 9000).
+///
+/// `allow_self_tagging` is required: nostr's `EventBuilder` silently strips a
+/// `p` tag that names the signer, so a self-targeted add (an agent joining a
+/// channel it was invited to) would reach the relay without its `p` tag and be
+/// rejected as `invalid: missing p tag`.
 pub fn build_add_member(
     channel_id: Uuid,
     target_pubkey: &str,
@@ -586,10 +591,16 @@ pub fn build_add_member(
     if let Some(r) = role {
         tags.push(tag(&["role", r.as_str()])?);
     }
-    Ok(EventBuilder::new(Kind::Custom(9000), "").tags(tags))
+    Ok(EventBuilder::new(Kind::Custom(9000), "")
+        .allow_self_tagging()
+        .tags(tags))
 }
 
 /// Build a NIP-29 remove-member event (kind 9001).
+///
+/// `allow_self_tagging` is required for the same reason as
+/// [`build_add_member`] — a self-targeted removal (an agent leaving via the
+/// member path) would otherwise lose its `p` tag before signing.
 pub fn build_remove_member(
     channel_id: Uuid,
     target_pubkey: &str,
@@ -599,7 +610,9 @@ pub fn build_remove_member(
         tag(&["h", &channel_id.to_string()])?,
         tag(&["p", &target_pubkey.to_ascii_lowercase()])?,
     ];
-    Ok(EventBuilder::new(Kind::Custom(9001), "").tags(tags))
+    Ok(EventBuilder::new(Kind::Custom(9001), "")
+        .allow_self_tagging()
+        .tags(tags))
 }
 
 /// Build a NIP-29 leave-request event (kind 9022).
@@ -2241,6 +2254,30 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    /// A self-targeted add/remove must keep its `p` tag through signing.
+    ///
+    /// Without `allow_self_tagging` the nostr `EventBuilder` drops a `p` tag
+    /// naming the signer, and the relay rejects the event with
+    /// `invalid: missing p tag` — which is what blocks an agent from joining a
+    /// channel it was invited to.
+    #[test]
+    fn self_targeted_membership_events_keep_their_p_tag() {
+        let signer = keys();
+        let me = signer.public_key().to_hex();
+
+        let add = build_add_member(uuid(), &me, Some(MemberRole::Bot))
+            .expect("build add")
+            .sign_with_keys(&signer)
+            .expect("sign add");
+        assert_eq!(tag_values(&add, "p"), vec![me.clone()]);
+
+        let remove = build_remove_member(uuid(), &me)
+            .expect("build remove")
+            .sign_with_keys(&signer)
+            .expect("sign remove");
+        assert_eq!(tag_values(&remove, "p"), vec![me]);
     }
 
     fn has_tag(event: &nostr::Event, key: &str, val: &str) -> bool {

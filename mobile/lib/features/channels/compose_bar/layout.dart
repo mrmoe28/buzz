@@ -108,13 +108,17 @@ class _ComposeBarLayout extends StatelessWidget {
             TextField(
               controller: controller,
               focusNode: focusNode,
-              textInputAction: TextInputAction.send,
+              // Voice typing commits an IME action at every speech pause, so
+              // `TextInputAction.send` fired mid-sentence and sent the draft
+              // before the user finished dictating. The composer always renders
+              // an explicit send button, so the keyboard's action key inserts a
+              // newline and never sends.
+              textInputAction: TextInputAction.newline,
               contextMenuBuilder: contextMenuBuilder,
               contentInsertionConfiguration: ContentInsertionConfiguration(
                 allowedMimeTypes: _pastedImageMimeTypes,
                 onContentInserted: onContentInserted,
               ),
-              onSubmitted: (_) => onSend(),
               minLines: 1,
               maxLines: 5,
               style: context.textTheme.bodyLarge,

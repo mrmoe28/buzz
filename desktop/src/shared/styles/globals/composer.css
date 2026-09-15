@@ -1,7 +1,9 @@
 .composer-dock {
   --composer-dock-active-rail: 2.125rem;
   --composer-dock-activity-bottom: 0.5rem;
-  --composer-dock-quiet-inset: 1.25rem;
+  /* Dead space under the composer bubble. Kept slim so the last line of the
+     newest message clears the dock — 1.25rem pushed it under the fade. */
+  --composer-dock-quiet-inset: 0.75rem;
   --composer-dock-release: calc(
     var(--composer-dock-active-rail) -
     var(--composer-dock-quiet-inset)

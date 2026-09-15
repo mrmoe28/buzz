@@ -9,7 +9,7 @@
 # volumes are preserved, so your data/schema survive between sessions).
 set -uo pipefail
 
-REPO="/home/mrmoe28/Desktop/repos/buzz"
+REPO="/home/mrmoe28/desktop-files/repos/buzz"
 cd "$REPO" || { echo "[Buzz] repo not found at $REPO"; exit 1; }
 
 # Pinned toolchain (just / cargo / node / pnpm) — needed for migrations + seed.
@@ -29,11 +29,10 @@ fi
 # Installed desktop app binary (resolved at package-install time).
 APP_BIN="/usr/bin/buzz-desktop"
 
-# WebKitGTK on NVIDIA segfaults inside its GPU compositing path (crash traced to
-# libwebkit2gtk-4.1 / libjavascriptcoregtk). Disabling DMABUF alone is not enough;
-# compositing mode must also be off or the app SIGSEGVs on launch every time.
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
-export WEBKIT_DISABLE_DMABUF_RENDERER=1
+# WebKitGTK on NVIDIA: DISABLE_DMABUF_RENDERER now itself SIGSEGVs on current
+# WebKitGTK (the app warns about it at startup). FORCE_SHM keeps DMABUF but uses
+# shared-memory buffers, which is the supported NVIDIA workaround.
+export WEBKIT_DMABUF_RENDERER_FORCE_SHM=1
 
 RELAY_PID=""
 ACP_PID=""
@@ -44,7 +43,22 @@ teardown() {
   [[ -n "$ACP_PID" ]] && kill "$ACP_PID" 2>/dev/null || true
   [[ -n "$CHROME_PID" ]] && kill "$CHROME_PID" 2>/dev/null || true
   [[ -n "$RELAY_PID" ]] && kill "$RELAY_PID" 2>/dev/null || true
-  pkill -f "target/release/buzz-relay" 2>/dev/null || true
+
+  # The desktop app spawns its own buzz-acp child per agent (15+ of them), and
+  # those are NOT $ACP_PID — killing only the one we started leaves the rest
+  # alive holding relay connections. A later launch then comes up alongside a
+  # previous session's orphans and the app sits on "Reconnecting" forever, which
+  # a plain restart does not clear. Sweep every survivor here.
+  #
+  # The bracket in the pattern stops pgrep matching this script's own command
+  # line: a bare `pkill -f "target/release/buzz-acp"` self-matches and kills the
+  # shell running the teardown, leaving the sweep half-done.
+  for stray in $(pgrep -f 'target/release/buzz-ac[p]' 2>/dev/null); do
+    kill "$stray" 2>/dev/null || true
+  done
+  for stray in $(pgrep -f 'target/release/buzz-rela[y]' 2>/dev/null); do
+    kill "$stray" 2>/dev/null || true
+  done
   docker compose down 2>/dev/null || true   # keeps named volumes (data persists)
   echo "[Buzz] Stopped."
 }
@@ -93,6 +107,7 @@ if ! curl -fsS --max-time 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; 
       --user-data-dir="$HOME/.eko-chrome" \
       --remote-debugging-port=9222 \
       --no-first-run --no-default-browser-check \
+      --disable-gpu --disable-dev-shm-usage \
       >/tmp/buzz-chrome-cdp.log 2>&1 &
     CHROME_PID=$!
     for _ in $(seq 1 20); do

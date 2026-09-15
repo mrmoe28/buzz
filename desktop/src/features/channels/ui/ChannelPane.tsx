@@ -671,7 +671,15 @@ export const ChannelPane = React.memo(function ChannelPane({
             </div>
           ) : (
             <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-40 isolate before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-24 before:bg-gradient-to-b before:from-transparent before:to-background before:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:-z-10 after:h-12 after:bg-background after:content-['']"
+              // The ::before fade and ::after solid band are absolutely
+              // positioned, so they do NOT count toward this wrapper's measured
+              // height — and that height is what useComposerHeightPadding
+              // reserves as the timeline's bottom clearance. Anything these
+              // bands cover beyond the composer itself is message text the
+              // reader can no longer see. At h-24/h-12 the fade reached well
+              // above the dock and swallowed the last line of the newest
+              // message. Keep them at or under the dock's own height.
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-40 isolate before:absolute before:inset-x-0 before:bottom-0 before:-z-10 before:h-12 before:bg-gradient-to-b before:from-transparent before:to-background before:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:-z-10 after:h-3 after:bg-background after:content-['']"
               data-testid="channel-composer-overlay"
               ref={composerWrapperRef}
             >

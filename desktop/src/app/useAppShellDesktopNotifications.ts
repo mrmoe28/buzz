@@ -5,6 +5,7 @@ import {
   toSearchHit,
 } from "@/app/AppShell.helpers";
 import { useChatSpeech } from "@/features/huddle/lib/useChatSpeech";
+import { trackSeenEvent } from "@/features/channels/useLiveChannelUpdates";
 import { getThreadReference } from "@/features/messages/lib/threading";
 import { useCommunityJoinAlerts } from "@/features/community-members/useCommunityJoinAlerts";
 import { hasMentionForEvent } from "@/features/notifications/lib/shouldNotify";
@@ -49,6 +50,15 @@ export function useAppShellDesktopNotifications({
 }) {
   const speakChatMessage = useChatSpeech();
 
+  // A DM from an agent reaches this hook twice — once via onDmMessage and
+  // once via onChannelMessage — so speech must dedupe by event ID or the
+  // reply is read aloud twice.
+  const spokenEventIdsRef = React.useRef(new Set<string>());
+  const speakChatMessageOnce = (event: RelayEvent) => {
+    if (!trackSeenEvent(spokenEventIdsRef.current, event.id, 1000)) return;
+    speakChatMessage(event);
+  };
+
   // Roster alerts are owner/admin-only and self-gating; mounted here because
   // it shares this hook's "desktop notifications are on" precondition and
   // AppShell sits at the file-size ratchet ceiling.
@@ -61,7 +71,7 @@ export function useAppShellDesktopNotifications({
       if (!enabled) return;
       // Speech is independent of the dock/alert rules below — an agent reply
       // is read aloud even when it wouldn't raise a desktop notification.
-      speakChatMessage(event);
+      speakChatMessageOnce(event);
       if (!shouldBounceForChannelNotification(event.tags)) return;
       if (!notificationSettings.desktopEnabled) return;
       void requestDockBounce();
@@ -71,7 +81,7 @@ export function useAppShellDesktopNotifications({
   const handleDmNotification = React.useEffectEvent(
     (event: RelayEvent, channel: Channel) => {
       if (!enabled) return;
-      speakChatMessage(event);
+      speakChatMessageOnce(event);
       if (
         !notificationSettings.desktopEnabled ||
         !notificationSettings.slotAlertsEnabled.dm

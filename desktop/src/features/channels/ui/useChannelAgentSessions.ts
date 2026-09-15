@@ -13,7 +13,7 @@ import {
   type AgentSessionReturnTarget,
   resolveAgentSessionReturnTarget,
 } from "./agentSessionSelection";
-import { useAutoFollowDmAgentActivity } from "./useAutoFollowDmAgentActivity";
+import { useAutoFollowAgentActivity } from "./useAutoFollowAgentActivity";
 import type { PanelValueSetter } from "./useChannelPanelHistoryState";
 
 export type ChannelAgentSessionAgent = Pick<
@@ -200,18 +200,52 @@ export function useChannelAgentSessions({
     usePanelReturnTarget<AgentSessionReturnTarget>(activeChannelId);
   const isAgentSessionOpen = openAgentSessionPubkey != null;
 
-  // Opens the panel on its own when the agent in a DM starts working, so
-  // watching live costs no clicks. Every close below reports the dismissal
-  // so it stays closed for the rest of that turn.
-  const { markAutoFollowDismissed } = useAutoFollowDmAgentActivity({
-    activeChannel,
+  // Takes the auxiliary slot for the activity panel on behalf of auto-follow.
+  // Mirrors openAgentSession below — same panel teardown, same back target —
+  // but writes with `replace` so a turn starting while you read does not bury
+  // the channel in history: back should leave the channel, not undo a panel
+  // you never asked to open.
+  const autoFollowAgentSession = React.useCallback(
+    (pubkey: string) => {
+      returnTarget.capture(
+        resolveAgentSessionReturnTarget({
+          openThreadHeadId,
+          profilePanelPubkey,
+        }),
+      );
+      setOpenThreadHeadId(null);
+      setExpandedThreadReplyIds(new Set());
+      setThreadScrollTargetId(null);
+      setThreadReplyTargetId(null);
+      setProfilePanelPubkey(null);
+      setChannelManagementOpen(false);
+      setOpenAgentSessionPubkey(pubkey, { replace: true });
+      setOpenAgentSessionChannelId(activeChannelId ?? null, { replace: true });
+    },
+    [
+      activeChannelId,
+      openThreadHeadId,
+      profilePanelPubkey,
+      returnTarget,
+      setChannelManagementOpen,
+      setExpandedThreadReplyIds,
+      setOpenAgentSessionChannelId,
+      setOpenAgentSessionPubkey,
+      setOpenThreadHeadId,
+      setProfilePanelPubkey,
+      setThreadReplyTargetId,
+      setThreadScrollTargetId,
+    ],
+  );
+
+  // Opens the panel on its own when any agent starts working, so watching
+  // live costs no clicks — over a thread or profile if one holds the slot.
+  // Every close below reports the dismissal so it stays closed for that turn.
+  const { markAutoFollowDismissed } = useAutoFollowAgentActivity({
     activeChannelId,
     agentSessionAgents,
     isAgentSessionOpen,
-    openThreadHeadId,
-    profilePanelPubkey,
-    setOpenAgentSessionChannelId,
-    setOpenAgentSessionPubkey,
+    onAutoFollow: autoFollowAgentSession,
   });
 
   const closeAgentSession = React.useCallback(() => {

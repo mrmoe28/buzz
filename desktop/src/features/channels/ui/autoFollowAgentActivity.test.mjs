@@ -11,10 +11,8 @@ const OTHER = "b".repeat(64);
 
 function input(overrides = {}) {
   return {
-    channelType: "dm",
     dismissedPubkeys: new Set(),
     eligiblePubkeys: new Set([AGENT]),
-    hasOpenAuxiliaryPanel: false,
     isAgentSessionOpen: false,
     isNarrowLayout: false,
     workingPubkeys: [AGENT],
@@ -24,38 +22,59 @@ function input(overrides = {}) {
 
 // ---- resolveAutoFollowPubkey ----
 
-test("follows the single working agent in a DM", () => {
+test("follows the single working agent", () => {
   assert.equal(resolveAutoFollowPubkey(input()), AGENT);
 });
 
-test("does not follow outside DMs", () => {
-  assert.equal(resolveAutoFollowPubkey(input({ channelType: "public" })), null);
-  assert.equal(resolveAutoFollowPubkey(input({ channelType: null })), null);
-  assert.equal(
-    resolveAutoFollowPubkey(input({ channelType: undefined })),
-    null,
-  );
+test("follows in team channels too, not just DMs", () => {
+  assert.equal(resolveAutoFollowPubkey(input()), AGENT);
 });
 
 test("does not follow when the panel would cover the timeline", () => {
   assert.equal(resolveAutoFollowPubkey(input({ isNarrowLayout: true })), null);
 });
 
-test("does not displace a panel the viewer opened", () => {
-  assert.equal(
-    resolveAutoFollowPubkey(input({ hasOpenAuxiliaryPanel: true })),
-    null,
-  );
+test("does not displace an agent session the viewer already has open", () => {
   assert.equal(
     resolveAutoFollowPubkey(input({ isAgentSessionOpen: true })),
     null,
   );
 });
 
-test("does not pick between multiple working agents", () => {
+test("follows the first eligible agent when several are working", () => {
   assert.equal(
-    resolveAutoFollowPubkey(input({ workingPubkeys: [AGENT, OTHER] })),
-    null,
+    resolveAutoFollowPubkey(
+      input({
+        eligiblePubkeys: new Set([AGENT, OTHER]),
+        workingPubkeys: [AGENT, OTHER],
+      }),
+    ),
+    AGENT,
+  );
+});
+
+test("skips past a dismissed agent to the next one working", () => {
+  assert.equal(
+    resolveAutoFollowPubkey(
+      input({
+        dismissedPubkeys: new Set([AGENT]),
+        eligiblePubkeys: new Set([AGENT, OTHER]),
+        workingPubkeys: [AGENT, OTHER],
+      }),
+    ),
+    OTHER,
+  );
+});
+
+test("skips past an agent the panel cannot display", () => {
+  assert.equal(
+    resolveAutoFollowPubkey(
+      input({
+        eligiblePubkeys: new Set([OTHER]),
+        workingPubkeys: [AGENT, OTHER],
+      }),
+    ),
+    OTHER,
   );
 });
 
